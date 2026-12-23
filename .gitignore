@@ -1,0 +1,17 @@
+# Local configuration
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Mock service state
+*.db
+*.db-journal
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
