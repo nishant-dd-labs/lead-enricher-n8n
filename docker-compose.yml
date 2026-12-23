@@ -10,6 +10,8 @@ services:
     ports:
       - "127.0.0.1:5678:5678"
     environment:
+      # The default address is "::", which crashes n8n on hosts with IPv6 disabled.
+      N8N_LISTEN_ADDRESS: 0.0.0.0
       N8N_SECURE_COOKIE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"
       # n8n 2 and later blocks $env in expressions by default; both workflows read their endpoints from it.
