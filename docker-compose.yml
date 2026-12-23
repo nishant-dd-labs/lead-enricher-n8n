@@ -1,0 +1,55 @@
+name: lead-enricher
+
+services:
+  n8n:
+    image: n8nio/n8n:${N8N_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      mock_services:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      # n8n 2 and later blocks $env in expressions by default; both workflows read their endpoints from it.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_EDITOR_BASE_URL: ${N8N_BASE_URL:-http://localhost:5678/}
+      WEBHOOK_URL: ${N8N_BASE_URL:-http://localhost:5678/}
+      EXECUTIONS_DATA_SAVE_ON_ERROR: all
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: all
+      ENRICH_API_URL: ${ENRICH_API_URL:-http://mock_services:8000/enrich}
+      ENRICH_API_KEY: ${ENRICH_API_KEY:-}
+      LLM_API_URL: ${LLM_API_URL:-http://mock_services:8000/v1/chat/completions}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-mock-scorer}
+      CRM_API_URL: ${CRM_API_URL:-http://mock_services:8000/crm/upsert}
+      CRM_API_KEY: ${CRM_API_KEY:-}
+      SLACK_HOT_LEADS_URL: ${SLACK_HOT_LEADS_URL:-http://mock_services:8000/slack/hot-leads}
+      SLACK_OPS_ALERTS_URL: ${SLACK_OPS_ALERTS_URL:-http://mock_services:8000/slack/ops-alerts}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+    networks:
+      - lead-enricher
+
+  mock_services:
+    build: ./mock_services
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - lead-enricher
+
+networks:
+  lead-enricher:
+    driver: bridge
+
+volumes:
+  n8n_data:
