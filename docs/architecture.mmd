@@ -1,0 +1,23 @@
+flowchart TB
+    subgraph main["Main workflow: Lead Enricher"]
+        direction LR
+        webhook["Webhook<br/>POST /webhook/inbound-lead"] --> validate["Validate and normalize"]
+        validate --> valid{"Payload valid?"}
+        valid -- no --> badRequest["Respond 400<br/>validation_failed"]
+        valid -- yes --> enrich["Enrich company<br/>3 tries, 1 s apart"]
+        enrich --> score["Score lead<br/>LLM, JSON mode"]
+        score --> parse["Parse and clamp score"]
+        parse --> crm["Upsert CRM record<br/>keyed on email"]
+        crm --> hot{"Score 8 or higher?"}
+        hot -- yes --> slack["Slack #hot-leads"]
+        slack --> routed["Respond 200<br/>routed_hot"]
+        hot -- no --> nurtured["Respond 200<br/>nurtured"]
+    end
+
+    subgraph errors["Error workflow: Lead Enricher Error Handler"]
+        direction LR
+        trigger["Error Trigger"] --> alert["Format alert<br/>node, execution ID, message"]
+        alert --> ops["Slack #ops-alerts"]
+    end
+
+    main -. unhandled failure .-> trigger
