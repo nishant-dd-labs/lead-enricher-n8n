@@ -86,36 +86,20 @@
     },
     {
       "id": "2509ebc7-4ba0-5eb5-8d14-6815a80743c4",
-      "name": "Look Up Company",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "name": "Enrich Company",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         660,
         200
       ],
       "parameters": {
-        "method": "GET",
-        "url": "={{ $env.ENRICH_API_URL }}",
-        "sendQuery": true,
-        "specifyQuery": "json",
-        "jsonQuery": "={{ JSON.stringify(/@(example|gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|zoho|rediffmail)\\./.test($json.lead.email) ? { name: $json.lead.company } : { website: $json.lead.email.split('@')[1] }) }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Api-Key",
-              "value": "={{ $env.ENRICH_API_KEY }}"
-            }
-          ]
-        },
-        "options": {
-          "timeout": 10000
-        }
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The lookup and its check are one step. n8n retries a failed run from the step that failed,\n// so a failed lookup is asked again instead of reading the old answer again.\nconst { lead } = $('Validate & Normalize').first().json;\nconst [, domain] = lead.email.split('@');\n\nconst answer = await this.helpers.httpRequest({\n  method: 'GET',\n  url: $env.ENRICH_API_URL,\n  qs: /^(example|gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|zoho|rediffmail)\\./.test(domain) ? { name: lead.company } : { website: domain },\n  headers: { 'X-Api-Key': $env.ENRICH_API_KEY },\n  json: true,\n  timeout: 10000,\n  returnFullResponse: true,\n  ignoreHttpStatusErrors: true,\n});\n\n// People Data Labs answers 404 for a company it does not know. That lead is kept, with empty company facts.\nif (answer.statusCode !== 200 && answer.statusCode !== 404) {\n  const reason = answer.body?.error?.message ?? 'no reason given';\n  throw new Error(`Company lookup failed with status ${answer.statusCode}: ${reason}`);\n}\nconst found = answer.statusCode === 200 ? answer.body : {};\n\nreturn [\n  {\n    json: {\n      domain: found.website ?? null,\n      employees: found.employee_count ?? null,\n      industry: found.industry ?? null,\n      funding_stage: found.latest_funding_stage ?? null,\n    },\n  },\n];"
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput"
+      "waitBetweenTries": 1000
     },
     {
       "id": "f450048c-6dde-5f23-bef3-7ed9b43ccf27",
@@ -316,20 +300,6 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// People Data Labs answers 404 for a company it does not know. That lead is kept, with empty company facts.\nconst answer = $input.first().json;\n\nif (answer.error) {\n  const status = answer.error.statusCode ?? answer.error.httpCode ?? answer.error.status;\n  if (Number(status) !== 404) {\n    throw new Error(`Company lookup failed: ${answer.error.message ?? 'no message'}`);\n  }\n}\nconst found = answer.error ? {} : answer;\n\nreturn [\n  {\n    json: {\n      domain: found.website ?? null,\n      employees: found.employee_count ?? null,\n      industry: found.industry ?? null,\n      funding_stage: found.latest_funding_stage ?? null,\n    },\n  },\n];"
-      },
-      "id": "enrich-company",
-      "name": "Enrich Company",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        770,
-        380
-      ]
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "// HubSpot finds the contact by email and updates it, or creates it.\nconst { lead } = $input.first().json;\nconst [firstname, ...rest] = lead.name.split(/\\s+/);\n\nconst properties = {\n  email: lead.email,\n  firstname,\n  lastname: rest.join(' '),\n  company: lead.company,\n  message: lead.message,\n  ai_lead_score: lead.score,\n  ai_lead_tier: lead.tier,\n  ai_score_reason: lead.reason,\n  ai_scoring_status: lead.scoring_status,\n  lead_employees: lead.employees ?? '',\n  lead_industry: lead.industry ?? '',\n  lead_funding_stage: lead.funding_stage ?? '',\n};\n\nreturn [{ json: { inputs: [{ id: lead.email, idProperty: 'email', properties }] } }];"
       },
       "id": "build-contact",
@@ -383,7 +353,7 @@
       "main": [
         [
           {
-            "node": "Look Up Company",
+            "node": "Enrich Company",
             "type": "main",
             "index": 0
           }
@@ -391,6 +361,17 @@
         [
           {
             "node": "Respond Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Company": {
+      "main": [
+        [
+          {
+            "node": "Build Scoring Request",
             "type": "main",
             "index": 0
           }
@@ -464,35 +445,6 @@
         [
           {
             "node": "Respond Routed Hot",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Look Up Company": {
-      "main": [
-        [
-          {
-            "node": "Enrich Company",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Enrich Company",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Enrich Company": {
-      "main": [
-        [
-          {
-            "node": "Build Scoring Request",
             "type": "main",
             "index": 0
           }

@@ -9,16 +9,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "workflows"
 FREE_MAIL = "example|gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail|zoho|rediffmail"
 
-ENRICH = r"""// People Data Labs answers 404 for a company it does not know. That lead is kept, with empty company facts.
-const answer = $input.first().json;
+ENRICH = r"""// The lookup and its check are one step. n8n retries a failed run from the step that failed,
+// so a failed lookup is asked again instead of reading the old answer again.
+const { lead } = $('Validate & Normalize').first().json;
+const [, domain] = lead.email.split('@');
 
-if (answer.error) {
-  const status = answer.error.statusCode ?? answer.error.httpCode ?? answer.error.status;
-  if (Number(status) !== 404) {
-    throw new Error(`Company lookup failed: ${answer.error.message ?? 'no message'}`);
-  }
+const answer = await this.helpers.httpRequest({
+  method: 'GET',
+  url: $env.ENRICH_API_URL,
+  qs: /^(FREE_MAIL)\./.test(domain) ? { name: lead.company } : { website: domain },
+  headers: { 'X-Api-Key': $env.ENRICH_API_KEY },
+  json: true,
+  timeout: 10000,
+  returnFullResponse: true,
+  ignoreHttpStatusErrors: true,
+});
+
+// People Data Labs answers 404 for a company it does not know. That lead is kept, with empty company facts.
+if (answer.statusCode !== 200 && answer.statusCode !== 404) {
+  const reason = answer.body?.error?.message ?? 'no reason given';
+  throw new Error(`Company lookup failed with status ${answer.statusCode}: ${reason}`);
 }
-const found = answer.error ? {} : answer;
+const found = answer.statusCode === 200 ? answer.body : {};
 
 return [
   {
@@ -29,7 +41,7 @@ return [
       funding_stage: found.latest_funding_stage ?? null,
     },
   },
-];"""
+];""".replace("FREE_MAIL", FREE_MAIL)
 
 CONTACT = r"""// HubSpot finds the contact by email and updates it, or creates it.
 const { lead } = $input.first().json;
@@ -77,37 +89,21 @@ def main():
         hook["webhookId"] = "inbound-lead-live"
 
     lookup = nodes["Enrich Company"]
-    x, y = lookup["position"]
-    lookup["name"], lookup["onError"] = "Look Up Company", "continueErrorOutput"
-    lookup["parameters"] = {
-        "method": "GET",
-        "url": "={{ $env.ENRICH_API_URL }}",
-        "sendQuery": True,
-        "specifyQuery": "json",
-        "jsonQuery": "={{ JSON.stringify(/@(" + FREE_MAIL + ")\\./.test($json.lead.email) "
-                     "? { name: $json.lead.company } : { website: $json.lead.email.split('@')[1] }) }}",
-        "sendHeaders": True,
-        "headerParameters": {"parameters": [{"name": "X-Api-Key", "value": "={{ $env.ENRICH_API_KEY }}"}]},
-        "options": {"timeout": 10000},
-    }
+    lookup["type"], lookup["typeVersion"] = "n8n-nodes-base.code", 2
+    lookup["parameters"] = {"mode": "runOnceForAllItems", "jsCode": ENRICH}
     save = nodes["Upsert CRM Record"]
     sx, sy = save["position"]
     save["name"] = "Save Contact"
     save["parameters"]["jsonBody"] = "={{ JSON.stringify($json) }}"
 
-    flow["nodes"] += [code("Enrich Company", ENRICH, [x + 110, y + 180]),
-                      code("Build Contact", CONTACT, [sx - 110, sy + 180]),
+    flow["nodes"] += [code("Build Contact", CONTACT, [sx - 110, sy + 180]),
                       code("Upsert CRM Record", SAVED, [sx + 110, sy + 180])]
 
     def to(name):
         return [{"node": name, "type": "main", "index": 0}]
 
     links = flow["connections"]
-    after_lookup = links.pop("Enrich Company")
     after_save = links.pop("Upsert CRM Record")
-    links["Payload Valid?"]["main"][0] = to("Look Up Company")
-    links["Look Up Company"] = {"main": [to("Enrich Company"), to("Enrich Company")]}
-    links["Enrich Company"] = after_lookup
     links["Parse Score"]["main"][0] = to("Build Contact")
     links["Build Contact"] = {"main": [to("Save Contact")]}
     links["Save Contact"] = {"main": [to("Upsert CRM Record")]}
