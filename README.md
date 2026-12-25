@@ -44,7 +44,7 @@ The Mermaid source is in [docs/architecture.mmd](docs/architecture.mmd).
 You need Docker with Compose v2, `curl`, and free ports 5678 and 8000.
 
 ```bash
-git clone https://github.com/nishant-dd-24/lead-enricher-n8n.git
+git clone https://github.com/nishant-dd-labs/lead-enricher-n8n.git
 cd lead-enricher-n8n
 ./scripts/bootstrap.sh
 ```
